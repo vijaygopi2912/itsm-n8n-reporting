@@ -22,7 +22,7 @@ I don't have access to a live ServiceNow or company mailbox for this project, so
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Every minute] --> B[Read Excel from ITSMRAW]
     B --> C[Extract rows]
     C --> D[AI Agent: runs cleaning tool, explains fixes]
