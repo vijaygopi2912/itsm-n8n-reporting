@@ -1,0 +1,286 @@
+{
+  "name": "ITSM Reporting - folder to folder",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0c14634e-a35a-401c-87c8-54726b3fde9f",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:/Users/YOUR_USERNAME/.n8n-files/ITSMRAW/*.xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "f26ff0d8-b44d-4919-b539-2bf584d5bfd1",
+      "name": "Read/Write Files from Disk",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "2df4c513-f833-47fe-8728-d0a02a6a6cdf",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "You are a data cleaning agent for ITSM incident data. The incident data is already loaded inside the clean_incident_data tool, so never ask for data. Always call the clean_incident_data tool first, exactly once, with the input \"run\". Then explain in plain words what it fixed, using only the numbers it returns.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        672,
+        0
+      ],
+      "id": "736b48b8-f60f-4665-b165-954853270150",
+      "name": "AI Agent",
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        544,
+        208
+      ],
+      "id": "8b1933bc-8259-471b-87be-85105762460e",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "description": "Cleans the incident data: removes duplicate IDs, trims spaces, fixes capitalization, fills blanks, converts dates. Returns a summary of changes.",
+        "jsCode": "const rows = $('Extract from File').all().map(i => i.json);\nconst seen = new Set();\nconst log = { total_rows: rows.length, duplicates_removed: 0, text_fixed: 0, blanks_filled: 0, dates_converted: 0 };\nconst title = s => s.trim().toLowerCase().replace(/\\b\\w/g, c => c.toUpperCase());\nconst clean = [];\nfor (const r of rows) {\n  if (seen.has(r.Incident_ID)) { log.duplicates_removed++; continue; }\n  seen.add(r.Incident_ID);\n  const o = { ...r };\n  const fix = (k, f) => { if (typeof o[k] === 'string') { const v = f(o[k]); if (v !== o[k]) log.text_fixed++; o[k] = v; } };\n  fix('Priority', s => s.trim().toUpperCase());\n  fix('Category', title);\n  fix('Caller_Location', title);\n  for (const k of ['Assignment_Group', 'Assignee']) {\n    if (o[k] === null || o[k] === undefined || o[k] === '') { o[k] = 'Unassigned'; log.blanks_filled++; }\n  }\n  for (const k of ['Opened_Date', 'Resolved_Date']) {\n    if (typeof o[k] === 'number') { o[k] = new Date(Math.round((o[k] - 25569) * 86400000)).toISOString().slice(0, 16).replace('T', ' '); log.dates_converted++; }\n  }\n  clean.push(o);\n}\nlog.clean_rows = clean.length;\nreturn JSON.stringify(log);"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        832,
+        208
+      ],
+      "id": "654f1ba8-4ffa-4893-9c82-1b24974dbaf7",
+      "name": "Code Tool"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Extract from File').all().map(i => i.json);\nconst seen = new Set();\nconst title = s => s.trim().toLowerCase().replace(/\\b\\w/g, c => c.toUpperCase());\nconst clean = [];\nfor (const r of rows) {\n  if (seen.has(r.Incident_ID)) continue;\n  seen.add(r.Incident_ID);\n  const o = { ...r };\n  if (typeof o.Priority === 'string') o.Priority = o.Priority.trim().toUpperCase();\n  if (typeof o.Category === 'string') o.Category = title(o.Category);\n  if (typeof o.Caller_Location === 'string') o.Caller_Location = title(o.Caller_Location);\n  for (const k of ['Assignment_Group', 'Assignee']) {\n    if (o[k] === null || o[k] === undefined || o[k] === '') o[k] = 'Unassigned';\n  }\n  for (const k of ['Opened_Date', 'Resolved_Date']) {\n    if (typeof o[k] === 'number') o[k] = new Date(Math.round((o[k] - 25569) * 86400000)).toISOString().slice(0, 16).replace('T', ' ');\n  }\n  clean.push({ json: o });\n}\nreturn clean;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "38cd6635-84d7-4442-af5f-1b2af1c80668",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1264,
+        20.427036616490952
+      ],
+      "id": "5ae63356-a190-4cdb-beff-6c944822a52e",
+      "name": "Convert to File"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:/Users/YOUR_USERNAME/.n8n-files/Cleaned/cleaned_incidents.xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1488,
+        32
+      ],
+      "id": "ed70f313-9eb9-49a1-89c3-ab0cbf4a5748",
+      "name": "Read/Write Files from Disk1"
+    },
+    {
+      "id": "c6e0e276-a913-41a6-84c7-3f4cc8fba768",
+      "name": "Make Dashboard",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1712,
+        32
+      ],
+      "parameters": {
+        "command": "python C:/Users/YOUR_USERNAME/n8n-scripts/make_dashboard.py"
+      }
+    },
+    {
+      "id": "70adc6fe-e511-49d8-987b-b215d4ac6d01",
+      "name": "Move to Processed",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        32
+      ],
+      "parameters": {
+        "command": "=python C:/Users/YOUR_USERNAME/n8n-scripts/move_processed.py {{ JSON.stringify($('Read/Write Files from Disk').all().map(i => i.json.fileName)).base64Encode() }}"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk1": {
+      "main": [
+        [
+          {
+            "node": "Make Dashboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make Dashboard": {
+      "main": [
+        [
+          {
+            "node": "Move to Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "pinData": {}
+}
